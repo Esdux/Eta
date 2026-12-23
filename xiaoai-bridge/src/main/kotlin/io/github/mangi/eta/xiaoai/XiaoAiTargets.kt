@@ -34,6 +34,8 @@ internal class XiaoAiTargets private constructor(
     val llmAgentClassName: String?,
     val routeTargets: List<RouteTarget>,
     val modeHolderClassName: String?,
+    val engineForceStop: Method? = null,
+    val engineInterrupt: Method? = null,
 ) {
     companion object {
         private fun descriptorToName(desc: String): String =
@@ -271,6 +273,34 @@ internal class XiaoAiTargets private constructor(
             }
             log("XiaoAiBridge: placeholderFlag=${placeholderFlag?.declaringClass?.name}.${placeholderFlag?.name}")
 
+            // 打断/停止入口（小爱 MiClawEngine）：运行时按签名发现，不写死混淆类名。
+            // forceStop(boolean,int) 覆盖停止按钮/停止播报/退出会话/新话题；interruptOngoingRequest(String) 覆盖语音打断。
+            val engineSig = classes.firstOrNull { c ->
+                c.methods.any {
+                    it.name == "forceStop" && it.params == listOf("Z", "I") && it.returnType == "V"
+                } && c.methods.any {
+                    it.name == "interruptOngoingRequest" && it.params == listOf("Ljava/lang/String;") && it.returnType == "V"
+                }
+            }
+            val engineCls = engineSig?.let {
+                runCatching { Class.forName(descriptorToName(it.name), false, classLoader) }.getOrNull()
+            }
+            val engineForceStop = engineCls?.let {
+                runCatching {
+                    it.getDeclaredMethod(
+                        "forceStop",
+                        Boolean::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                    ).apply { isAccessible = true }
+                }.getOrNull()
+            }
+            val engineInterrupt = engineCls?.let {
+                runCatching {
+                    it.getDeclaredMethod("interruptOngoingRequest", String::class.java).apply { isAccessible = true }
+                }.getOrNull()
+            }
+            log("XiaoAiBridge: engine=${engineCls?.name} forceStop=${engineForceStop != null} interrupt=${engineInterrupt != null}")
+
             return XiaoAiTargets(
                 classLoader = classLoader,
                 streamTargets = streamTargets,
@@ -294,6 +324,8 @@ internal class XiaoAiTargets private constructor(
                 llmAgentClassName = llmAgent,
                 routeTargets = routeTargets,
                 modeHolderClassName = modeHolder,
+                engineForceStop = engineForceStop,
+                engineInterrupt = engineInterrupt,
             )
         }
     }

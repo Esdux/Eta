@@ -677,22 +677,17 @@ private fun SettingsPageContent(
         }
         item(key = "section_xiaoai_bridge") {
             SettingsGroupCard {
-                SwitchPref(
-                    context = context,
-                    prefs = prefs,
-                    title = stringResource(R.string.settings_xiaoai_bridge_takeover_title),
-                    summary = stringResource(R.string.settings_xiaoai_bridge_takeover_summary),
-                    key = Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER,
-                )
-                val savedRules = prefs?.getString(Prefs.Keys.XIAOAI_AUTO_MODE_RULES, "")?.takeIf { it.isNotBlank() }
+                val takeoverEnabled = prefs?.getBoolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false) ?: false
                 ArrowPreference(
-                    title = stringResource(R.string.settings_xiaoai_bridge_auto_rules_title),
-                    summary = savedRules ?: stringResource(R.string.settings_xiaoai_bridge_auto_rules_default),
-                    onClick = {
-                        autoRulesDraft = prefs?.getString(Prefs.Keys.XIAOAI_AUTO_MODE_RULES, "") ?: ""
-                        showAutoRules = true
+                    title = stringResource(R.string.xiaoai_settings_title),
+                    summary = if (takeoverEnabled) {
+                        stringResource(R.string.settings_xiaoai_bridge_takeover_title) + " · " +
+                            stringResource(R.string.status_enabled)
+                    } else {
+                        stringResource(R.string.status_disabled)
                     },
-                    holdDownState = false,
+                    onClick = { onNavigate(AppRoute.XiaoAiSettings) },
+                    holdDownState = selectedRoute.matchesSettingsEntry(AppRoute.XiaoAiSettings),
                 )
             }
         }
@@ -889,6 +884,7 @@ private fun AppRoute.settingsMasterEntry(): AppRoute? = when (this) {
     -> AppRoute.ModelProviders
 
     AppRoute.ConversationTitleSettings -> AppRoute.ConversationTitleSettings
+    AppRoute.XiaoAiSettings -> AppRoute.XiaoAiSettings
     AppRoute.Memory -> AppRoute.Memory
     AppRoute.Skills -> AppRoute.Skills
 

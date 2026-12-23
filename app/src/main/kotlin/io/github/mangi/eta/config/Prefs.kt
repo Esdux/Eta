@@ -55,11 +55,35 @@ internal object Prefs {
         const val XIAOAI_BRIDGE_TAKEOVER = "xiaoai_bridge_takeover"
         /** 自动模式判断规则（多行：eta/native + 正则）；xiaoai-bridge 的 Hook 读取同一 RemotePreferences 键。 */
         const val XIAOAI_AUTO_MODE_RULES = "xiaoai_auto_mode_rules"
+        /** 超级小爱二级菜单配置：模型提供商调用失败是否回退原生小爱（同时写 remote 供 Hook 读取）。 */
+        const val XIAOAI_FALLBACK_ON_ERROR = "xiaoai_fallback_on_error"
+        /** 小爱常驻会话绑定的 Eta 会话 id（空则首次使用时自动新建）。 */
+        const val XIAOAI_RESIDENT_CONVERSATION_ID = "xiaoai_resident_conversation_id"
+        /** 小爱专属模型 id；空 = 跟随 Eta 默认模型。 */
+        const val XIAOAI_MODEL_ID = "xiaoai_model_id"
+        /** 全局提示词分组：follow / append / replace。 */
+        const val XIAOAI_PROMPT_MODE = "xiaoai_prompt_mode"
+        const val XIAOAI_PROMPT_TEXT = "xiaoai_prompt_text"
+        /** 思考强度自动路由总开关：true=自动判断，false=固定档位。 */
+        const val XIAOAI_ROUTER_ENABLED = "xiaoai_router_enabled"
+        const val XIAOAI_ROUTER_MODEL_ID = "xiaoai_router_model_id"
+        const val XIAOAI_ROUTER_EFFORT = "xiaoai_router_effort"
+        const val XIAOAI_ROUTER_THRESHOLD = "xiaoai_router_threshold"
+        const val XIAOAI_ROUTER_TIMEOUT_SEC = "xiaoai_router_timeout_sec"
+        const val XIAOAI_ROUTER_HIGH_EFFORT = "xiaoai_router_high_effort"
+        const val XIAOAI_ROUTER_LOW_MODE = "xiaoai_router_low_mode"
+        const val XIAOAI_ROUTER_LOW_EFFORT = "xiaoai_router_low_effort"
+        /** 小爱常驻会话独立的上下文压缩阈值百分比（默认 30 = 模型窗口的 30%）。 */
+        const val XIAOAI_COMPACTION_PERCENT = "xiaoai_compaction_percent"
+        /** Eta 主界面会话的上下文压缩阈值百分比（全局，默认 30），不与小爱常驻会话共用。 */
+        const val AGENT_COMPACTION_PERCENT = "agent_compaction_percent"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
             POWER_KEY_TAKEOVER to false,
             XIAOAI_BRIDGE_TAKEOVER to false,
+            XIAOAI_FALLBACK_ON_ERROR to true,
+            XIAOAI_ROUTER_ENABLED to true,
             ASSISTANT_AUTO_CONFIG to false,
             GESTURE_BAR_CIRCLE_TO_SEARCH to true,
             DOUBLE_FINGER_CIRCLE_TO_SEARCH to false,
@@ -137,6 +161,16 @@ internal object Prefs {
     fun getString(key: String): String {
         return remote?.getString(key, "") ?: ""
     }
+
+    /** 小爱接管等 Runtime 本地配置（eta_agent_preferences），不依赖 Xposed Service。 */
+    fun agentString(key: String): String =
+        (localAgent ?: remote)?.getString(key, "").orEmpty()
+
+    fun agentBoolean(key: String, default: Boolean): Boolean =
+        runCatching { (localAgent ?: remote)?.getBoolean(key, default) }.getOrNull() ?: default
+
+    fun agentInt(key: String, default: Int): Int =
+        agentString(key).trim().toIntOrNull() ?: default
 
     fun defaultReasoningEffort(
         preferences: SharedPreferences? = localAgent ?: remote,

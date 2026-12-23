@@ -538,6 +538,7 @@ private fun titleForRoute(route: AppRoute?): String = when (route) {
     )
     is AppRoute.Subagents -> stringResource(R.string.ui_misc_route_subagents)
     is AppRoute.ConversationTitleSettings -> stringResource(R.string.conversation_title_settings_title)
+    is AppRoute.XiaoAiSettings -> stringResource(R.string.xiaoai_settings_title)
     is AppRoute.AssistantOverlaySettings -> stringResource(R.string.assistant_overlay_settings_title)
     is AppRoute.Characters -> stringResource(R.string.conversation_dock_characters)
     is AppRoute.CharacterDetail -> stringResource(R.string.ui_misc_route_character_detail)

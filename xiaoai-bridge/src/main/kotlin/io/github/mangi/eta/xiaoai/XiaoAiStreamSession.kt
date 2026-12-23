@@ -77,6 +77,33 @@ internal object NativeFallbackGuard {
     var suppressUntil: Long = 0L
 }
 
+/** 当前正在由 Eta 处理的 run：小爱停止/打断/退出会话时据此取消 Eta 侧的 run。 */
+internal object XiaoAiActiveRun {
+    @Volatile
+    var runId: String? = null
+
+    @Volatile
+    var bridge: IXiaoAiBridge? = null
+
+    /** 用户在小爱侧主动停止/打断：取消后直接结束，不再触发原生回退。 */
+    @Volatile
+    var cancelled: Boolean = false
+
+    fun set(id: String, b: IXiaoAiBridge) {
+        cancelled = false
+        bridge = b
+        runId = id
+    }
+
+    fun clear(id: String) {
+        if (runId == id) {
+            runId = null
+            bridge = null
+            cancelled = false
+        }
+    }
+}
+
 internal sealed class BridgeEvent {
     data class Delta(val thinking: Boolean, val text: String) : BridgeEvent()
     data class ToolStart(val id: String, val name: String, val args: String) : BridgeEvent()
@@ -349,9 +376,15 @@ internal class EtaStreamSession(
             null
         }
         if (started.isNullOrBlank()) {
-            collectNative(collector)
+            if (XiaoAiBridgeHooks.fallbackEnabled()) {
+                collectNative(collector)
+            } else {
+                emitFallbackTail(collector, "（Eta 暂时不可用；失败回退已在 Eta 设置中关闭）")
+            }
             return
         }
+        XiaoAiActiveRun.set(started, bridge)
+        try {
         val deadline = System.currentTimeMillis() + TOTAL_TIMEOUT_MS
         emittedText = false
         var first = true
@@ -365,8 +398,13 @@ internal class EtaStreamSession(
             val ev = queue.poll(waitMs, TimeUnit.MILLISECONDS) ?: BridgeEvent.Timeout
             if (ev is BridgeEvent.Timeout) {
                 if (!emittedText) {
-                    log("XiaoAiBridge: eta timeout before output, fallback native")
-                    collectNative(collector)
+                    if (XiaoAiBridgeHooks.fallbackEnabled()) {
+                        log("XiaoAiBridge: eta timeout before output, fallback native")
+                        collectNative(collector)
+                    } else {
+                        log("XiaoAiBridge: eta timeout before output, native fallback disabled")
+                        emitFallbackTail(collector, "（Eta 处理超时；失败回退已在 Eta 设置中关闭）")
+                    }
                 } else {
                     emitFallbackTail(collector, "（Eta 处理超时，已停止本次回复。）")
                 }
@@ -400,9 +438,18 @@ internal class EtaStreamSession(
                     return
                 }
                 is BridgeEvent.Failed -> {
+                    if (XiaoAiActiveRun.cancelled) {
+                        log("XiaoAiBridge: eta run cancelled by user (${ev.reason})")
+                        return
+                    }
                     if (!emittedText) {
-                        log("XiaoAiBridge: eta failed before output (${ev.reason}), fallback native")
-                        collectNative(collector)
+                        if (XiaoAiBridgeHooks.fallbackEnabled()) {
+                            log("XiaoAiBridge: eta failed before output (${ev.reason}), fallback native")
+                            collectNative(collector)
+                        } else {
+                            log("XiaoAiBridge: eta failed before output (${ev.reason}), native fallback disabled")
+                            emitFallbackTail(collector, "（Eta 处理失败：${ev.reason}；失败回退已在 Eta 设置中关闭）")
+                        }
                     } else {
                         emitFallbackTail(collector, "（Eta 暂时无法完成这次回复，请稍后再试。）")
                     }
@@ -411,6 +458,9 @@ internal class EtaStreamSession(
                 is BridgeEvent.Timeout -> {
                 }
             }
+        }
+        } finally {
+            XiaoAiActiveRun.clear(started)
         }
     }
 

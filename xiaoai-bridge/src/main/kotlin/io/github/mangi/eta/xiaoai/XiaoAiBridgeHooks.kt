@@ -41,6 +41,18 @@ object XiaoAiBridgeHooks {
     @Volatile
     private var lastDispatchAt: Long = 0L
 
+    /** 失败回退开关（小爱侧读取同组 RemotePreferences；默认开）。 */
+    internal fun fallbackEnabled(): Boolean =
+        runCatching { remotePrefs?.getBoolean("xiaoai_fallback_on_error", true) ?: true }.getOrDefault(true)
+
+    private fun cancelActiveRun(reason: String) {
+        val active = XiaoAiActiveRun.runId ?: return
+        val bridge = XiaoAiActiveRun.bridge ?: return
+        XiaoAiActiveRun.cancelled = true
+        logSink("XiaoAiBridge: $reason -> cancel active run $active")
+        runCatching { bridge.cancelRun(active) }
+    }
+
     fun install(
         module: XposedModule,
         log: (String) -> Unit,
@@ -217,6 +229,37 @@ object XiaoAiBridgeHooks {
                 log("XiaoAiBridge: hooked route ${target.clazz.name}.${target.submit.name}/${target.route.name}")
             } catch (t: Throwable) {
                 log("XiaoAiBridge: hook route failed ${target.clazz.name}: ${t.javaClass.simpleName}")
+            }
+        }
+        // 打断/停止/退出会话时同步取消当前 Eta run（原生继续执行自己的停止逻辑）。
+        found.engineForceStop?.let { method ->
+            try {
+                module.hook(method)
+                    .setPriority(XposedInterface.PRIORITY_DEFAULT)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .setId("eta.xiaoai.engine.forcestop")
+                    .intercept { chain ->
+                        cancelActiveRun("forceStop")
+                        chain.proceed()
+                    }
+                log("XiaoAiBridge: hooked engine.forceStop ${method.declaringClass.name}")
+            } catch (t: Throwable) {
+                log("XiaoAiBridge: hook engine.forceStop failed ${t.javaClass.simpleName}")
+            }
+        }
+        found.engineInterrupt?.let { method ->
+            try {
+                module.hook(method)
+                    .setPriority(XposedInterface.PRIORITY_DEFAULT)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .setId("eta.xiaoai.engine.interrupt")
+                    .intercept { chain ->
+                        cancelActiveRun("interruptOngoingRequest")
+                        chain.proceed()
+                    }
+                log("XiaoAiBridge: hooked engine.interruptOngoingRequest ${method.declaringClass.name}")
+            } catch (t: Throwable) {
+                log("XiaoAiBridge: hook engine.interrupt failed ${t.javaClass.simpleName}")
             }
         }
     }

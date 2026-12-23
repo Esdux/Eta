@@ -324,7 +324,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 } else {
                     val runtimeConfig = runBlocking {
                         if (AgentRuntimeRequestConfigResolver.usesDefaultRuntimeConfig(request)) {
-                            RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                            if (isXiaoAiBridgeRun(request.handoff)) {
+                                RuntimeConfigRepository.xiaoAiRuntimeConfig()
+                            } else {
+                                RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                            }
                         } else {
                             RuntimeConfigRepository.oauthRuntimeConfigFor(
                                 providerId = request.config.providerId,
@@ -418,7 +422,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     } else {
                         val runtimeConfig = runBlocking {
                             if (AgentRuntimeRequestConfigResolver.usesDefaultRuntimeConfig(request)) {
-                                RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                                if (isXiaoAiBridgeRun(request.handoff)) {
+                                    RuntimeConfigRepository.xiaoAiRuntimeConfig()
+                                } else {
+                                    RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                                }
                             } else {
                                 RuntimeConfigRepository.oauthRuntimeConfigFor(
                                     providerId = request.config.providerId,

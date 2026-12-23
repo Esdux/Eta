@@ -113,6 +113,15 @@ internal object RuntimeConfigRepository {
         )
     }
 
+    /** 小爱接管使用的 Runtime 配置：专属模型可用时优先，否则跟随默认模型/浮窗模型。 */
+    suspend fun xiaoAiRuntimeConfig(): AgentModelClient.ModelConfig? {
+        val modelId = io.github.mangi.eta.xiaoai.XiaoAiConfig.string(Prefs.Keys.XIAOAI_MODEL_ID).trim()
+        if (modelId.isNotEmpty()) {
+            runtimeConfigFor(modelId)?.let { return it }
+        }
+        return assistantOverlayRuntimeConfig()
+    }
+
     /**
      * 解析对话标题生成所用的模型与思考配置。
      *
@@ -340,6 +349,8 @@ internal object RuntimeConfigRepository {
             supportsTemperature = model.supportsTemperature,
             reasoningReplayField = model.normalizedReasoningField,
             autoCompactionEnabled = Prefs.isEnabled(Prefs.Keys.AGENT_AUTO_COMPACTION_ENABLED),
+            compactionTriggerRatio = io.github.mangi.eta.xiaoai.XiaoAiConfig.int(Prefs.Keys.AGENT_COMPACTION_PERCENT, 30)
+                .coerceIn(5, 95) / 100f,
             subagentTools = Prefs.isEnabled(Prefs.Keys.AGENT_SUBAGENT_ENABLED),
             systemPrompt = systemPrompt,
             anthropicVersion = (provider as? AnthropicProviderSetting)?.anthropicVersion

@@ -81,7 +81,7 @@ internal class AgentContextSession(
             return
         }
         if (!force && (!config.autoCompactionEnabled || contextWindow == null || before == null ||
-                before < contextWindow * TRIGGER_RATIO)
+                before < contextWindow * config.compactionTriggerRatio.coerceIn(0.05f, 0.98f))
         ) {
             try {
                 publishSnapshot()
@@ -167,7 +167,4 @@ internal class AgentContextSession(
         return AgentConversationCodec.transcript(durable, 0)
     }
 
-    private companion object {
-        const val TRIGGER_RATIO = 0.85
-    }
 }

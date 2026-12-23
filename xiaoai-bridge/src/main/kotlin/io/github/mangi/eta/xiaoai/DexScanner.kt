@@ -29,7 +29,10 @@ internal data class DexFieldSig(
 )
 
 internal object DexScanner {
-    private val WANTED = setOf("streamCompletion", "dispatch", "transform", "flow", "sendToMiClaw", "isExpectMode", "JsonPrimitive")
+    private val WANTED = setOf(
+        "streamCompletion", "dispatch", "transform", "flow", "sendToMiClaw", "isExpectMode", "JsonPrimitive",
+        "forceStop", "interruptOngoingRequest",
+    )
 
     fun scanApk(apkPath: String): List<DexClassSig> {
         val out = ArrayList<DexClassSig>()
