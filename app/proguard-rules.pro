@@ -70,3 +70,24 @@
 -keep class io.github.mangi.eta.agent.virtualdisplay.VirtualDisplayCommandMain {
     public static void main(java.lang.String[]);
 }
+
+# ── 超级小爱桥接：按宿主 ClassLoader 原名反射的类型 ─────────────────────────
+# xiaoai-bridge 在小爱进程里通过 java.lang.reflect.Proxy 实现小爱自己的 Kotlin/序列化类型，
+# 并用 Class.forName("kotlin.jvm.functions.Function2", false, hostLoader) 之类的方式取宿主接口。
+# 这些类在 Eta 自己的依赖里同样存在，R8 会重命名它们并把 Class.forName 的字符串常量一并改写
+# （release 构建中 Function2 被改成 eu2，宿主 ClassLoader 找不到 → ClassNotFoundException）。
+# 必须保留这些类的原名，让字符串常量保持原样，宿主 ClassLoader 才能解析到小爱自己的同名类型。
+-keepnames class kotlin.jvm.functions.Function2
+-keepnames class kotlin.jvm.functions.Function3
+-keepnames class kotlin.coroutines.Continuation
+-keepnames class kotlin.coroutines.CoroutineContext
+-keepnames class kotlin.coroutines.EmptyCoroutineContext
+-keepnames class kotlin.coroutines.ContinuationKt
+-keepnames class kotlin.coroutines.intrinsics.IntrinsicsKt
+-keepnames class kotlin.coroutines.intrinsics.CoroutineSingletons
+-keepnames class kotlin.Result
+-keepnames class kotlin.ResultKt
+-keepnames class kotlinx.serialization.json.JsonObject
+-keepnames class kotlinx.serialization.json.JsonPrimitive
+-keepnames class kotlinx.serialization.json.JsonElement
+-keepnames class kotlinx.serialization.json.JsonElementKt
