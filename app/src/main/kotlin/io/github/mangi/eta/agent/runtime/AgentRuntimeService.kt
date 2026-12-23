@@ -691,6 +691,8 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         result: AgentRuntimeWire.RunResult,
         events: List<AgentEvent>,
     ) {
+        // 小爱接管直接写主会话（入口负责持久化），不进归档 outbox，也不生成归档会话。
+        if (isXiaoAiDirectConversationRun(request)) return
         // outbox 是终态与在途 checkpoint 之间的提交点；失败时保留 checkpoint 供下次恢复。
         persistCompletedRun(request, result)
         runCatching { persistArchivedRun(request, result, events) }
@@ -699,6 +701,13 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                     "Agent runtime archive persistence failed: type=${throwable.safeLogType()}"
                 )
             }
+    }
+
+    private fun isXiaoAiDirectConversationRun(request: AgentRuntimeWire.RunRequest): Boolean {
+        val handoff = request.handoff ?: return false
+        if (handoff.source != AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE) return false
+        val payload = AgentExternalArchivePayload.from(handoff.payload) ?: return false
+        return payload.conversationKey.startsWith("xiaoai-") && !payload.targetConversationId.isNullOrBlank()
     }
 
     private fun postTerminalOverlay(

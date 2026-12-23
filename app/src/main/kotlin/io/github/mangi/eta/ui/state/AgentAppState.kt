@@ -434,8 +434,49 @@ internal class AgentAppState(
             try {
                 recoverRuntimeRuns()
                 importArchivedExternalRuns()
+                reloadExternallyUpdatedConversations()
             } finally {
                 runtimeRecoveryInProgress.set(false)
+            }
+        }
+    }
+
+    /** 小爱接管等进程内入口会直接写主会话的消息与 checkpoint；回到前台时把有更新的会话从库里重新载入。 */
+    private suspend fun reloadExternallyUpdatedConversations() {
+        val rows = withContext(Dispatchers.IO) {
+            runCatching {
+                io.github.mangi.eta.data.db.EtaDatabase.get(appContext).conversationDao().conversationMetadataRows()
+            }.getOrDefault(emptyList())
+        }
+        for (row in rows) {
+            if (row.updatedAt <= (conversationUpdatedAt[row.id] ?: 0L)) continue
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { AgentConversationStore.loadConversation(appContext, row.id) }.getOrNull()
+            } ?: continue
+            withContext(Dispatchers.Main.immediate) {
+                if (runStore.activeRunId(row.id) != null) return@withContext
+                val current = conversationsById[row.id]
+                if (current?.isStreaming == true) return@withContext
+                val merged = if (current != null && current.input.isNotBlank() && selectedConversationId == row.id) {
+                    loaded.copy(input = current.input)
+                } else {
+                    loaded
+                }
+                conversationsById = conversationsById + (row.id to merged)
+                conversationTitles = conversationTitles + (row.id to row.title)
+                conversationUpdatedAt = conversationUpdatedAt + (row.id to row.updatedAt)
+                conversationPinnedIds = if (row.isPinned) conversationPinnedIds + row.id else conversationPinnedIds - row.id
+                conversationProjectIds = if (row.projectId != null) {
+                    conversationProjectIds + (row.id to row.projectId)
+                } else {
+                    conversationProjectIds - row.id
+                }
+                if (selectedConversationId == row.id) homeState = merged
+                refreshConversationSummaries()
+                val persistence = conversationPersistence
+                scope.launch(Dispatchers.IO) {
+                    persistence.adoptConversation(row.id, merged, row.title, row.updatedAt, row.isPinned, row.projectId)
+                }
             }
         }
     }
@@ -840,7 +881,17 @@ internal class AgentAppState(
         includeIsolatedScheduledKey: String? = null,
     ) {
         val archivedRuns = withContext(Dispatchers.IO) {
-            AgentRunArchiveStore.list(appContext)
+            val all = AgentRunArchiveStore.list(appContext)
+            // 旧版本小爱接管把每轮 run 归档成独立会话；现在直接写主会话，遗留的待导入归档直接丢弃。
+            val legacyXiaoAi = all.filter { run ->
+                val payload = AgentExternalArchivePayload.from(run.handoff.payload)
+                run.handoff.source == AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE &&
+                    payload?.conversationKey?.startsWith("xiaoai-") == true &&
+                    payload.targetConversationId.isNullOrBlank()
+            }
+            val legacyIds = legacyXiaoAi.mapTo(mutableSetOf()) { it.result.runId.ifBlank { it.handoff.id } }
+            legacyIds.forEach { AgentRunArchiveStore.remove(appContext, it) }
+            all.filterNot { it.result.runId.ifBlank { it.handoff.id } in legacyIds }
                 .filter { run ->
                     val payload = AgentExternalArchivePayload.from(run.handoff.payload) ?: return@filter false
                     if (run.handoff.source != AgentRuntimeWire.SCHEDULED_TASK_HANDOFF_SOURCE) return@filter true

@@ -132,6 +132,7 @@ class XiaoAiBridgeService : Service() {
                 conversationKey = conversationKey,
                 title = prompt.take(40),
                 xiaoaiEffort = decision.effort,
+                targetConversationId = residentId,
             ).toJson()
             val request = AgentRuntimeWire.RunRequest(
                 runId = runId,
@@ -151,9 +152,11 @@ class XiaoAiBridgeService : Service() {
                 "submit runId=$runId resident=$residentId history=${history.size} " +
                     "router=${decision.reason} score=${decision.score} effort=${decision.effort?.wireValue ?: "default"}",
             )
+            val runEvents = java.util.Collections.synchronizedList(mutableListOf<AgentEvent>())
             runtime.submitInProcess(
                 request = request,
                 onEvent = { event ->
+                    runEvents.add(event)
                     runCatching {
                         val json = XiaoAiBridgeCodec.eventToJson(event)
                         if (!event.javaClass.simpleName.startsWith("AssistantBlockDelta")) {
@@ -168,23 +171,24 @@ class XiaoAiBridgeService : Service() {
                     cancelledRuns.remove(runId)
                     runCatching {
                         Log.i(LOG_TAG, "result ok=${result.ok} err=${result.error} runId=$runId")
+                        runBlocking(Dispatchers.IO) {
+                            XiaoAiConversationWriter.persist(
+                                context = appContext,
+                                conversationId = residentId,
+                                runId = runId,
+                                prompt = prompt,
+                                events = runEvents.toList(),
+                                result = result,
+                                effort = decision.effort,
+                            )
+                        }
+                    }.onFailure {
+                        Log.i(LOG_TAG, "persist turn failed ${it.javaClass.simpleName}: ${it.message}")
+                    }
+                    runCatching {
                         callback?.onResult(XiaoAiBridgeCodec.resultToJson(result))
                     }.onFailure {
                         Log.i(LOG_TAG, "onResult failed ${it.javaClass.simpleName}: ${it.message}")
-                    }
-                    if (result.ok) {
-                        Thread(
-                            {
-                                runCatching {
-                                    runBlocking(Dispatchers.IO) {
-                                        persistTurn(appContext, residentId, prompt, result)
-                                    }
-                                }.onFailure {
-                                    Log.i(LOG_TAG, "persist turn failed ${it.javaClass.simpleName}: ${it.message}")
-                                }
-                            },
-                            "xiaoai-bridge-persist",
-                        ).start()
                     }
                 },
             )
@@ -251,66 +255,6 @@ class XiaoAiBridgeService : Service() {
 
     private fun decode(raw: String?): List<AgentModelClient.ConversationMessage> =
         runCatching { AgentConversationCodec.decodeTranscript(raw) }.getOrDefault(emptyList())
-
-    private suspend fun persistTurn(
-        context: Context,
-        conversationId: String,
-        prompt: String,
-        result: AgentRuntimeWire.RunResult,
-    ) = withContext(Dispatchers.IO) {
-        val dao = EtaDatabase.get(context).conversationDao()
-        val meta = dao.conversationMetadataRow(conversationId) ?: return@withContext
-        val now = System.currentTimeMillis()
-        val reply = result.content.trim()
-        val start = dao.nextMessageIndex(conversationId)
-        val userId = UUID.randomUUID().toString()
-        val assistantId = UUID.randomUUID().toString()
-        val rows = buildList {
-            add(
-                ConversationMessageEntity(
-                    id = userId,
-                    conversationId = conversationId,
-                    sortIndex = start,
-                    type = "user",
-                    content = prompt,
-                ),
-            )
-            add(
-                ConversationMessageEntity(
-                    id = assistantId,
-                    conversationId = conversationId,
-                    sortIndex = start + 1,
-                    type = "assistant",
-                    content = reply,
-                    renderMarkdown = true,
-                ),
-            )
-        }
-        dao.insertMessages(rows)
-
-        // Agent 返回的最终 transcript（含压缩后的投影）优先；为空时退回旧历史 + 本轮问答。
-        val transcript = result.transcript.filter { it.role != "system" && it.role != "developer" }
-        val nextHistory = if (transcript.isNotEmpty()) {
-            transcript
-        } else {
-            val checkpoint = dao.contextCheckpoint(conversationId)
-            val old = decode(checkpoint?.historyJson).ifEmpty { decode(checkpoint?.journalJson) }
-            old + listOf(
-                AgentModelClient.ConversationMessage(role = "user", content = prompt, messageId = userId),
-                AgentModelClient.ConversationMessage(role = "assistant", content = reply, messageId = assistantId),
-            )
-        }
-        val encoded = AgentConversationCodec.encodeConversationCheckpoint(nextHistory)
-        dao.updateContextCheckpoint(conversationId, encoded, encoded)
-
-        val title = if (meta.title == RESIDENT_DEFAULT_TITLE || meta.title.isBlank()) {
-            prompt.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }?.take(20) ?: meta.title
-        } else {
-            meta.title
-        }
-        dao.updateConversationTitle(conversationId, title, now, meta.isPinned, meta.projectId)
-        log("persisted turn resident=$conversationId history=${nextHistory.size} replyChars=${reply.length}")
-    }
 
     private fun ensureCallerAllowed() {
         val uid = Binder.getCallingUid()

@@ -219,6 +219,54 @@ internal object AgentConversationStore {
         }
     }
 
+    /**
+     * 进程内外部入口（小爱接管）直接把一轮对话写回指定会话：
+     * 只更新该会话的元数据、消息与 checkpoint，不触碰其他会话，也不改动当前选区。
+     */
+    internal suspend fun saveConversationState(
+        context: Context,
+        conversationId: String,
+        state: AgentChatHomeUiState,
+        title: String,
+        updatedAt: Long,
+    ) {
+        val appContext = context.applicationContext
+        saveMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val database = EtaDatabase.get(appContext)
+                val dao = database.conversationDao()
+                database.withTransaction {
+                    val existing = dao.conversationMetadataRow(conversationId)
+                    val row = ConversationEntity(
+                        id = conversationId,
+                        title = title,
+                        thinkingEnabled = state.reasoningEffort.enablesReasoning,
+                        reasoningEffort = state.reasoningEffort.wireValue,
+                        appliedRuntimeRunIdsJson = json.encodeToString(state.appliedRuntimeRunIds),
+                        roleplayJson = state.roleplay?.let { json.encodeToString(it) }.orEmpty(),
+                        revisionsJson = if (state.roleplay == null) "" else json.encodeToString(state.roleplayMessages),
+                        createdAt = existing?.createdAt ?: updatedAt,
+                        updatedAt = updatedAt,
+                        modelId = state.modelId,
+                        isPinned = existing?.isPinned ?: false,
+                        projectId = existing?.projectId,
+                    )
+                    dao.insertConversations(listOf(row))
+                    dao.updateContextCheckpoint(
+                        conversationId,
+                        AgentConversationCodec.encodeConversationCheckpoint(state.history),
+                        AgentConversationCodec.encodeTranscriptForStorage(state.journal),
+                    )
+                    dao.deleteMessagesFrom(conversationId, state.messageStartIndex)
+                    state.messages.forEachIndexed { index, message ->
+                        val entity = message.toEntityOrNull(conversationId, state.messageStartIndex + index) ?: return@forEachIndexed
+                        dao.insertMessages(listOf(entity))
+                    }
+                }
+            }
+        }
+    }
+
     private suspend fun loadSnapshot(
         context: Context,
         initialSelection: InitialSelection,

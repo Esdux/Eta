@@ -18,6 +18,11 @@ internal data class AgentExternalArchivePayload(
     val reasoningEffort: ReasoningEffort? = null,
     /** 小爱难度路由为本次 run 选定的思考强度（入口不覆盖模型，由 Runtime 侧应用）。 */
     val xiaoaiEffort: ReasoningEffort? = null,
+    /**
+     * 小爱接管直接写入的主会话 ID。非空时这次 run 的消息由入口直接写进该会话，
+     * Runtime 不再归档，也不生成新的归档会话。
+     */
+    val targetConversationId: String? = null,
     val adapterPayload: JSONObject = JSONObject(),
 ) {
     fun toJson(): String =
@@ -32,6 +37,7 @@ internal data class AgentExternalArchivePayload(
                     ?.let { json.put("thinkingEnabled", it) }
                 reasoningEffort?.let { json.put("reasoningEffort", it.wireValue) }
                 xiaoaiEffort?.let { json.put("xiaoaiEffort", it.wireValue) }
+                targetConversationId?.takeIf { it.isNotBlank() }?.let { json.put("targetConversationId", it) }
                 if (adapterPayload.length() > 0) {
                     json.put("adapterPayload", adapterPayload)
                 }
@@ -67,6 +73,7 @@ internal data class AgentExternalArchivePayload(
                     } else {
                         null
                     },
+                    targetConversationId = json.optString("targetConversationId").takeIf { it.isNotBlank() },
                     adapterPayload = json.optJSONObject("adapterPayload") ?: JSONObject(),
                 )
             }.getOrNull()?.takeIf { payload ->

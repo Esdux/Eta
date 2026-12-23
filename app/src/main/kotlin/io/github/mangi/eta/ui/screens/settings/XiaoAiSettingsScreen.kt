@@ -103,7 +103,7 @@ fun XiaoAiSettingsScreen(
     var takeover by remember {
         mutableStateOf(XiaoAiConfig.boolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false))
     }
-    val fallback = read(Prefs.Keys.XIAOAI_FALLBACK_ON_ERROR).toBooleanStrictOrNull() ?: true
+    val fallback = XiaoAiConfig.boolean(Prefs.Keys.XIAOAI_FALLBACK_ON_ERROR, true)
     val routerEnabled = read(Prefs.Keys.XIAOAI_ROUTER_ENABLED).toBooleanStrictOrNull() ?: true
     val routerModelId = read(Prefs.Keys.XIAOAI_ROUTER_MODEL_ID)
     val routerEffort = read(Prefs.Keys.XIAOAI_ROUTER_EFFORT).ifEmpty { ReasoningEffort.OFF.wireValue }
