@@ -74,7 +74,7 @@ internal object XiaoAiConversationWriter {
                 detail = if (result.ok) {
                     appContext.getString(R.string.ui_misc_compaction_completed)
                 } else {
-                    result.error.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.ui_misc_compaction_failed)
+                    result.error?.takeIf { it.isNotBlank() } ?: appContext.getString(R.string.ui_misc_compaction_failed)
                 },
                 failed = !result.ok,
             )
