@@ -10,8 +10,13 @@ import io.github.mangi.eta.config.Prefs
  */
 internal object XiaoAiConfig {
     fun prefs(): SharedPreferences? =
-        runCatching { Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance) }.getOrNull()
-            ?: runCatching { Prefs.remotePreferencesForUi(EtaApp.serviceInstance) }.getOrNull()
+        runCatching { Prefs.remotePreferencesForUi(EtaApp.serviceInstance) }.getOrNull()
+            ?: runCatching { Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance) }.getOrNull()
+            ?: Prefs.localAgentPreferences()
+
+    /** 写入与读取走同一条链：先 LSPosed RemotePreferences，不可用时退到本地 Agent 配置。 */
+    private fun writablePrefs(): SharedPreferences? =
+        runCatching { Prefs.remotePreferencesForUi(EtaApp.serviceInstance) }.getOrNull()
             ?: Prefs.localAgentPreferences()
 
     fun string(key: String, default: String = ""): String =
@@ -22,13 +27,11 @@ internal object XiaoAiConfig {
 
     fun int(key: String, default: Int): Int = string(key, "").trim().toIntOrNull() ?: default
 
-    fun putString(key: String, value: String) {
-        runCatching { prefs()?.edit()?.putString(key, value)?.commit() }
-    }
+    fun putString(key: String, value: String): Boolean =
+        runCatching { writablePrefs()?.edit()?.putString(key, value)?.commit() == true }.getOrDefault(false)
 
-    fun putBoolean(key: String, value: Boolean) {
-        runCatching { prefs()?.edit()?.putBoolean(key, value)?.commit() }
-    }
+    fun putBoolean(key: String, value: Boolean): Boolean =
+        runCatching { writablePrefs()?.edit()?.putBoolean(key, value)?.commit() == true }.getOrDefault(false)
 
-    fun putInt(key: String, value: Int) = putString(key, value.toString())
+    fun putInt(key: String, value: Int): Boolean = putString(key, value.toString())
 }

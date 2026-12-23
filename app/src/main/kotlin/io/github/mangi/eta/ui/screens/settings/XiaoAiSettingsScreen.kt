@@ -61,20 +61,6 @@ fun XiaoAiSettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var revision by remember { mutableStateOf(0) }
-    var prefs by remember {
-        mutableStateOf(
-            Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance)
-                ?: Prefs.remotePreferencesForUi(EtaApp.serviceInstance),
-        )
-    }
-    LaunchedEffect(Unit) {
-        if (prefs == null) {
-            prefs = Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance)
-                ?: Prefs.remotePreferencesForUi(EtaApp.serviceInstance)
-            revision += 1
-        }
-    }
-
     var showSessionSheet by remember { mutableStateOf(false) }
     var showModelSheet by remember { mutableStateOf(false) }
 
@@ -102,19 +88,21 @@ fun XiaoAiSettingsScreen(
         Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
     }
     fun writeString(key: String, value: String) {
-        if (prefs?.edit()?.putString(key, value)?.commit() == true) revision += 1
+        if (XiaoAiConfig.putString(key, value)) revision += 1
         else toast(R.string.xiaoai_settings_write_failed)
     }
     fun writeBoolean(key: String, value: Boolean) {
-        if (prefs?.edit()?.putBoolean(key, value)?.commit() == true) revision += 1
+        if (XiaoAiConfig.putBoolean(key, value)) revision += 1
         else toast(R.string.xiaoai_settings_write_failed)
     }
     fun writeInt(key: String, value: Int) {
-        if (prefs?.edit()?.putInt(key, value)?.commit() == true) revision += 1
+        if (XiaoAiConfig.putInt(key, value)) revision += 1
         else toast(R.string.xiaoai_settings_write_failed)
     }
 
-    val takeover = read(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER).toBooleanStrictOrNull() ?: false
+    var takeover by remember {
+        mutableStateOf(XiaoAiConfig.boolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false))
+    }
     val fallback = read(Prefs.Keys.XIAOAI_FALLBACK_ON_ERROR).toBooleanStrictOrNull() ?: true
     val routerEnabled = read(Prefs.Keys.XIAOAI_ROUTER_ENABLED).toBooleanStrictOrNull() ?: true
     val routerModelId = read(Prefs.Keys.XIAOAI_ROUTER_MODEL_ID)
@@ -125,7 +113,6 @@ fun XiaoAiSettingsScreen(
     val lowMode = read(Prefs.Keys.XIAOAI_ROUTER_LOW_MODE).ifEmpty { "default" }
     val lowEffort = read(Prefs.Keys.XIAOAI_ROUTER_LOW_EFFORT).ifEmpty { ReasoningEffort.MEDIUM.wireValue }
     val promptMode = read(Prefs.Keys.XIAOAI_PROMPT_MODE).ifEmpty { "follow" }
-    val takeoverToast = stringResource(R.string.settings_xiaoai_bridge_takeover_toast)
 
     val effortOptions = remember {
         ReasoningEffort.entries.map { it.wireValue }
@@ -218,9 +205,11 @@ fun XiaoAiSettingsScreen(
                     summary = stringResource(R.string.settings_xiaoai_bridge_takeover_summary),
                     checked = takeover,
                     onCheckedChange = { value ->
-                        writeBoolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, value)
-                        if (value) {
-                            Toast.makeText(context, takeoverToast, Toast.LENGTH_LONG).show()
+                        if (XiaoAiConfig.putBoolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, value)) {
+                            takeover = value
+                            revision += 1
+                        } else {
+                            toast(R.string.xiaoai_settings_write_failed)
                         }
                     },
                 )
@@ -488,10 +477,9 @@ private fun TextSetting(
     defaultValue: String,
     multiline: Boolean,
     hint: String? = null,
-    prefs: SharedPreferences? = Prefs.cachedRemotePreferencesForUi(EtaApp.serviceInstance),
     onWritten: () -> Unit = {},
 ) {
-    val stored = prefs?.getString(key, null) ?: defaultValue
+    val stored = XiaoAiConfig.string(key, defaultValue)
     var show by remember { mutableStateOf(false) }
     var draft by remember(show, stored) { mutableStateOf(stored) }
     val summary = stored.trim().replace('\n', ' ').let { if (it.length > 48) it.take(48) + "…" else it }
@@ -499,10 +487,8 @@ private fun TextSetting(
         title = label,
         summary = summary.ifBlank { stringResource(R.string.xiaoai_settings_value_unset) },
         onClick = {
-            if (prefs != null) {
-                draft = stored
-                show = true
-            }
+            draft = stored
+            show = true
         },
     )
     if (show) {
@@ -517,16 +503,15 @@ private fun TextSetting(
                 label = hint ?: label,
                 value = draft,
                 singleLine = !multiline,
-                enabled = prefs != null,
+                enabled = true,
                 onChange = { draft = it },
             )
             DialogActions(
                 confirmText = stringResource(R.string.settings_xiaoai_bridge_auto_rules_save),
-                confirmEnabled = prefs != null,
+                confirmEnabled = true,
                 onCancel = { show = false },
                 onConfirm = {
-                    val target = prefs
-                    if (target != null && target.edit().putString(key, draft).commit()) {
+                    if (XiaoAiConfig.putString(key, draft)) {
                         onWritten()
                         show = false
                     }

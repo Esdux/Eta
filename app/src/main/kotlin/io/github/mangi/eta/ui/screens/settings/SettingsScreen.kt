@@ -46,6 +46,7 @@ import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.navigation.AppRoute
+import io.github.mangi.eta.xiaoai.XiaoAiConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,6 +131,19 @@ private fun SettingsPageContent(
     var retainedUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
     var showAutoRules by remember { mutableStateOf(false) }
     var autoRulesDraft by remember { mutableStateOf("") }
+    var xiaoAiTakeoverEnabled by remember {
+        mutableStateOf(XiaoAiConfig.boolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false))
+    }
+    DisposableEffect(Unit) {
+        val targetPrefs = XiaoAiConfig.prefs() ?: return@DisposableEffect onDispose {}
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { changedPrefs, changedKey ->
+            if (changedKey == Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER) {
+                xiaoAiTakeoverEnabled = changedPrefs.getBoolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false)
+            }
+        }
+        targetPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { targetPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     if (availableUpdate != null) retainedUpdate = availableUpdate
     val checkForUpdate: () -> Unit = {
         if (!checkingUpdate) {
@@ -280,6 +294,7 @@ private fun SettingsPageContent(
             }
             cachedSettingsSystemStatus = snapshot
             systemStatus = snapshot
+            xiaoAiTakeoverEnabled = XiaoAiConfig.boolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false)
         }
     }
     LaunchedEffect(Unit) {
@@ -677,10 +692,9 @@ private fun SettingsPageContent(
         }
         item(key = "section_xiaoai_bridge") {
             SettingsGroupCard {
-                val takeoverEnabled = prefs?.getBoolean(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER, false) ?: false
                 ArrowPreference(
                     title = stringResource(R.string.xiaoai_settings_title),
-                    summary = if (takeoverEnabled) {
+                    summary = if (xiaoAiTakeoverEnabled) {
                         stringResource(R.string.settings_xiaoai_bridge_takeover_title) + " · " +
                             stringResource(R.string.status_enabled)
                     } else {
@@ -808,13 +822,6 @@ private fun SwitchPref(
             if (putBooleanSync(targetPrefs, key, value)) {
                 checked = value
                 history.recordCommittedBoolean(key, value)
-                if (key == Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER && value) {
-                    Toast.makeText(
-                        context.applicationContext,
-                        context.getString(R.string.settings_xiaoai_bridge_takeover_toast),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                }
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }
