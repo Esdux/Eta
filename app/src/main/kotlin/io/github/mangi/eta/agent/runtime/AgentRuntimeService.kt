@@ -383,22 +383,95 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun startRun(
         request: AgentRuntimeWire.RunRequest,
         replyTo: Messenger? = null,
+        inProcessEventSink: ((AgentEvent) -> Unit)? = null,
+        inProcessResultSink: ((AgentRuntimeWire.RunResult) -> Unit)? = null,
     ) {
-        val run = admitRun(request, replyTo) ?: return
+        val run = admitRun(request, replyTo, inProcessEventSink = inProcessEventSink, inProcessResultSink = inProcessResultSink) ?: return
         run.prepared(request)
         executePreparedRun(run)
+    }
+
+    /**
+     * 进程内提交入口：供同进程的 XiaoAiBridgeService 直接调用，不经过 Messenger。
+     * 立即返回，事件与最终结果通过回调送达（回调线程与 Messenger 路径一致）。
+     */
+    internal fun submitInProcess(
+        request: AgentRuntimeWire.RunRequest,
+        onEvent: (AgentEvent) -> Unit,
+        onResult: (AgentRuntimeWire.RunResult) -> Unit,
+    ) {
+        mainHandler.post {
+            val run = admitRun(
+                request = request,
+                replyTo = null,
+                inProcessEventSink = onEvent,
+                inProcessResultSink = onResult,
+            ) ?: return@post
+            // 与 Messenger 路径（ingestRunRequest）一致：先用 Runtime 侧当前模型与凭据替换入口配置，
+            // 再交给 AgentRuntimePolicy 约束权限。入口 config 来自 loadConfig()，可能没有 API Key。
+            thread(name = "agent-runtime-bridge-prepare") {
+                val prepared = runCatching {
+                    run.session.controller.throwIfCancelled()
+                    run.awaitPredecessors()
+                    if (!AgentRuntimeRequestConfigResolver.requiresRuntimeConfig(request)) {
+                        request
+                    } else {
+                        val runtimeConfig = runBlocking {
+                            if (AgentRuntimeRequestConfigResolver.usesDefaultRuntimeConfig(request)) {
+                                RuntimeConfigRepository.assistantOverlayRuntimeConfig()
+                            } else {
+                                RuntimeConfigRepository.oauthRuntimeConfigFor(
+                                    providerId = request.config.providerId,
+                                    authMode = request.config.authMode,
+                                    modelName = request.config.model,
+                                )
+                            }
+                        } ?: throw RuntimeConfigUnavailableException()
+                        AgentRuntimeRequestConfigResolver.applyRuntimeConfig(request, runtimeConfig)
+                    }
+                }
+                mainHandler.post {
+                    if (destroyed || !runs.contains(run) || run.session.controller.isCancelled) return@post
+                    prepared.fold(
+                        onSuccess = { resolved ->
+                            val permissions = AgentRuntimePolicy.permissions(Prefs.localAgentPreferences())
+                            run.prepared(
+                                resolved.copy(
+                                    config = AgentRuntimePolicy.constrain(resolved.config, permissions),
+                                ),
+                            )
+                            executePreparedRun(run)
+                        },
+                        onFailure = { throwable ->
+                            failBeforeExecution(
+                                run,
+                                throwable.message?.takeIf { it.isNotBlank() }
+                                    ?: "请先在 Eta 中配置可用的模型",
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    internal fun cancelInProcess(runId: String) {
+        mainHandler.post { cancelRun(runId) }
     }
 
     private fun admitRun(
         request: AgentRuntimeWire.RunRequest,
         replyTo: Messenger?,
         incoming: AgentRuntimeWire.IncomingRunRequest? = null,
+        inProcessEventSink: ((AgentEvent) -> Unit)? = null,
+        inProcessResultSink: ((AgentRuntimeWire.RunResult) -> Unit)? = null,
     ): RuntimeRunRegistry.Run? {
         if (destroyed) {
             incoming?.close()
             sendRequestIngestedTo(replyTo, request.runId)
-            sendResultTo(
+            deliverResult(
                 replyTo,
+                inProcessResultSink,
                 AgentRuntimeWire.RunResult(
                     request.runId,
                     false,
@@ -413,8 +486,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
             session = AgentRuntimeSession(
                 runId = request.runId,
                 operation = request.operation,
-                eventSink = { event -> sendEventTo(replyTo, event) },
-                resultSink = { result -> sendResultTo(replyTo, result) },
+                eventSink = { event ->
+                    if (inProcessEventSink != null) runCatching { inProcessEventSink(event) }
+                    else sendEventTo(replyTo, event)
+                },
+                resultSink = { result -> deliverResult(replyTo, inProcessResultSink, result) },
                 beforeTerminalPublish = {
                     runs.finish(request.runId, session)?.releaseIncoming()
                     AgentExecutionService.release("run:${request.runId}")
@@ -441,8 +517,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                         eventSink = { event -> sendEventTo(replyTo, event) },
                         resultSink = { result -> sendResultTo(replyTo, result) },
                     )
-                    if (!attached) sendResultTo(
+                    if (!attached) deliverResult(
                         replyTo,
+                        inProcessResultSink,
                         AgentRuntimeWire.RunResult(
                             request.runId,
                             false,
@@ -462,10 +539,14 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 incoming?.close()
                 sendRequestIngestedTo(replyTo, request.runId)
                 AndroidAgentLogger.debug { "Agent runtime request rejected: code=${admission.code}" }
-                sendResultTo(replyTo, AgentRuntimeWire.RunResult(
-                    request.runId, false, "", admission.message,
-                    operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId,
-                ))
+                deliverResult(
+                    replyTo,
+                    inProcessResultSink,
+                    AgentRuntimeWire.RunResult(
+                        request.runId, false, "", admission.message,
+                        operation = request.operation, rewriteTargetMessageId = request.rewriteTargetMessageId,
+                    ),
+                )
                 return null
             }
         }
@@ -691,6 +772,18 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
 
     private fun sendResultTo(target: Messenger?, result: AgentRuntimeWire.RunResult) {
         dispatchResultIo { sendResultNow(target, result) }
+    }
+
+    private fun deliverResult(
+        replyTo: Messenger?,
+        inProcessResultSink: ((AgentRuntimeWire.RunResult) -> Unit)?,
+        result: AgentRuntimeWire.RunResult,
+    ) {
+        if (inProcessResultSink != null) {
+            runCatching { inProcessResultSink(result) }
+        } else {
+            sendResultTo(replyTo, result)
+        }
     }
 
     private fun sendResultNow(
@@ -1098,11 +1191,11 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     private fun publishExecutionState() {
         val guiState = guiControl.state.value
         val activeRuns = runs.all().filterNot { it.session.isTerminal }
-        val visibleRuns = activeRuns.filterNot { isSilentScheduledRun(it.request) }
-        val owner = activeRuns.firstOrNull { it.runId == guiState.ownerRunId }
+        val visibleRuns = activeRuns.filterNot { isSilentScheduledRun(it.request) || isXiaoAiBridgeRun(it.request.handoff) }
+        val owner = activeRuns.firstOrNull { it.runId == guiState.ownerRunId && !isXiaoAiBridgeRun(it.request.handoff) }
         val promotableBackgroundRun = visibleRuns.firstOrNull { !it.hasUsedGuiOverlay && !it.isEnding }
-        val targetRun = owner ?: promotableBackgroundRun ?: visibleRuns.firstOrNull() ?: activeRuns.firstOrNull()
-        val allActiveRunsSilent = activeRuns.isNotEmpty() && visibleRuns.isEmpty() && owner == null
+        val targetRun = owner ?: promotableBackgroundRun ?: visibleRuns.firstOrNull()
+        val allActiveRunsSilent = activeRuns.isNotEmpty() && visibleRuns.isEmpty()
         val status = if (owner != null && guiState.userPaused) {
             AgentOverlayStatus.Paused
         } else {
@@ -1176,6 +1269,16 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
         }
     }
 
+    /**
+     * 超级小爱（XiaoAiBridgeService）提交的 run：过程与结果都在小爱界面里展示，
+     * 不弹 Eta 自己的结果卡片，也不把执行状态提升为灵动岛/完成通知；Eta 应用内与 Eta 语音入口不受影响。
+     */
+    private fun isXiaoAiBridgeRun(handoff: AgentRuntimeWire.EntryHandoff?): Boolean {
+        if (handoff == null || handoff.source != AgentRuntimeWire.ETA_VOICE_HANDOFF_SOURCE) return false
+        if (handoff.id.startsWith("xiaoai-")) return true
+        return AgentExternalArchivePayload.from(handoff.payload)?.conversationKey?.startsWith("xiaoai-") == true
+    }
+
     private fun openEtaFromResult(run: RuntimeRunRegistry.Run?) {
         val handoff = run?.request?.handoff
         val conversationId = handoff
@@ -1229,6 +1332,7 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
                 hasExecutedForegroundTool = run?.hasExecutedForegroundTool == true,
                 handoffSource = run?.request?.handoff?.source,
                 etaUiInForeground = MainActivity.isInForeground,
+                xiaoAiBridgeRun = isXiaoAiBridgeRun(run?.request?.handoff),
             )
         ) {
             // 先挂出半屏结果卡片再发布执行态，确保 isResultCardVisible 紧接胶囊退场，不露出灵动岛空窗
@@ -1295,6 +1399,9 @@ internal class AgentRuntimeService : Service(), LifecycleOwner, SavedStateRegist
     companion object {
         @Volatile
         private var activeInstance: AgentRuntimeService? = null
+
+        /** 同进程桥接（XiaoAiBridgeService）获取当前实例；不会创建新实例。 */
+        internal fun activeForBridge(): AgentRuntimeService? = activeInstance
 
         // 有活跃任务且开启常亮开关时为 true；同步投影到 App 前台窗口、悬浮窗并持有屏幕唤醒锁。
         private val keepScreenOnState = MutableStateFlow(false)

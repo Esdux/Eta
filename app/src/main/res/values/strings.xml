@@ -1774,4 +1774,15 @@
   <string name="compaction_sheet_summary_tokens">Summary %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">Summary text was not stored for this older compaction record.</string>
   <string name="compaction_sheet_footer_note">This summary replaces earlier turns sent to the model. Full history remains stored locally and searchable on demand.</string>
+  <string name="settings_xiaoai_bridge_section">Super XiaoAi</string>
+  <string name="settings_xiaoai_bridge_takeover_title">Take over Super XiaoAi</string>
+  <string name="settings_xiaoai_bridge_takeover_summary">Send XiaoAi conversations to Eta\'s models and tools. System commands such as flashlight and alarms stay on native XiaoAi. Requires enabling the XiaoAi (com.miui.voiceassist) scope in LSPosed and restarting XiaoAi.</string>
+  <string name="settings_xiaoai_bridge_takeover_toast">Enabled. In LSPosed, enable the scope for XiaoAi (com.miui.voiceassist), then force-stop and reopen XiaoAi.</string>
+  <string name="settings_xiaoai_bridge_auto_rules_title">Auto mode routing rules</string>
+  <string name="settings_xiaoai_bridge_auto_rules_summary">One rule per line: native REGEX keeps native XiaoAi, eta REGEX hands the request to Eta. Unmatched requests go to Eta. Quick mode stays native; Expert mode is handled by Eta.</string>
+  <string name="settings_xiaoai_bridge_auto_rules_default">Default: Auto mode is handled by Eta</string>
+  <string name="settings_xiaoai_bridge_auto_rules_dialog_title">Auto mode routing rules</string>
+  <string name="settings_xiaoai_bridge_auto_rules_hint">eta REGEX / native REGEX</string>
+  <string name="settings_xiaoai_bridge_auto_rules_save">Save</string>
+  <string name="settings_xiaoai_bridge_auto_rules_saved">Rules saved</string>
 </resources>

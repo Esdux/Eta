@@ -172,6 +172,14 @@
             android:exported="false" />
 
         <service
+            android:name=".xiaoai.XiaoAiBridgeService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.mangi.eta.xiaoai.BIND" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".agent.runtime.AgentExecutionService"
             android:exported="false"
             android:foregroundServiceType="specialUse">

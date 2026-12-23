@@ -196,7 +196,11 @@ internal object ProtocolCompat {
         } else {
             ANTHROPIC_DEFAULT_MAX_TOKENS
         }
-        val isOfficialAnthropic = resolvedSource == ProviderSourceTypes.ANTHROPIC
+        // 只有真正的 Anthropic 官方端点才强制 thinking 签名与摘要展示：第三方 Anthropic 兼容网关
+        // （例如经 Agent2API 转发的 deepseek 等模型）在工具回合里可能不返回 thinking signature，
+        // 若按官方要求校验会把完整的工具调用流误判为 STREAM_INCOMPLETE 并无限重试。
+        val isOfficialAnthropic = resolvedSource == ProviderSourceTypes.ANTHROPIC &&
+            (host == "api.anthropic.com" || host.endsWith(".anthropic.com"))
         val supportsCacheControl = resolvedSource != ProviderSourceTypes.DEEPSEEK
         val isFireworksHost = host == "api.fireworks.ai" || host.endsWith(".fireworks.ai")
         return AnthropicProtocolCompat(

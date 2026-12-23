@@ -1753,4 +1753,15 @@
   <string name="compaction_sheet_summary_tokens">摘要 %1$s tok</string>
   <string name="compaction_sheet_empty_legacy">该条历史压缩记录未保存摘要正文。</string>
   <string name="compaction_sheet_footer_note">此摘要已替代较早对话继续发送给模型；原始历史仍保存在本机，可按需检索。</string>
+  <string name="settings_xiaoai_bridge_section">超级小爱</string>
+  <string name="settings_xiaoai_bridge_takeover_title">接管超级小爱</string>
+  <string name="settings_xiaoai_bridge_takeover_summary">开启后，小爱的对话由 Eta 的模型和工具处理；手电、闹钟等系统指令仍由小爱原生响应。需要在 LSPosed 中勾选「小爱同学」（com.miui.voiceassist）作用域，并重启小爱。</string>
+  <string name="settings_xiaoai_bridge_takeover_toast">已开启。请在 LSPosed 中勾选小爱（com.miui.voiceassist）作用域，然后强制停止并重新打开小爱。</string>
+  <string name="settings_xiaoai_bridge_auto_rules_title">自动模式判断规则</string>
+  <string name="settings_xiaoai_bridge_auto_rules_summary">每行一条：native 正则 保留小爱原生；eta 正则 交给 Eta。未命中时由 Eta 接管。快速模式保留原生，专家模式由 Eta 接管。</string>
+  <string name="settings_xiaoai_bridge_auto_rules_default">默认：自动模式由 Eta 接管</string>
+  <string name="settings_xiaoai_bridge_auto_rules_dialog_title">自动模式判断规则</string>
+  <string name="settings_xiaoai_bridge_auto_rules_hint">eta 正则 / native 正则</string>
+  <string name="settings_xiaoai_bridge_auto_rules_save">保存</string>
+  <string name="settings_xiaoai_bridge_auto_rules_saved">规则已保存</string>
 </resources>

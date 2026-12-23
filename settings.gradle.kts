@@ -23,4 +23,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Eta"
-include(":app")
+include(":app", ":xiaoai-bridge")

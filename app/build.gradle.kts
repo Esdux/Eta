@@ -153,6 +153,7 @@ androidComponents {
 
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
+    implementation(project(":xiaoai-bridge"))
     implementation(libs.jsoup)
     implementation(libs.commons.compress)
     implementation(libs.xz)

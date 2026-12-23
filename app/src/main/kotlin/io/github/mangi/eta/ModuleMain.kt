@@ -18,6 +18,7 @@ import io.github.mangi.eta.hook.hyperos.HyperOsLauncherHooks
 import io.github.mangi.eta.hook.hyperos.HyperOsScreenSearchHooks
 import io.github.mangi.eta.hook.system.SystemServerHooks
 import io.github.mangi.eta.hook.system.SystemUiHooks
+import io.github.mangi.eta.xiaoai.XiaoAiBridgeHooks
 
 class ModuleMain : XposedModule() {
 
@@ -98,6 +99,12 @@ class ModuleMain : XposedModule() {
             ModuleConfig.XIAOAI_PACKAGE -> {
                 if (isCurrentPackageProcess(ModuleConfig.XIAOAI_PACKAGE)) {
                     recordInstallation(HyperOsScreenSearchHooks.install(this, logger, param.classLoader))
+                    XiaoAiBridgeHooks.install(
+                        module = this,
+                        log = { message -> logger.info(message) },
+                        classLoader = param.classLoader,
+                        enabled = { Prefs.isEnabled(Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER) },
+                    )
                 }
             }
         }

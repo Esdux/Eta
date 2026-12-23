@@ -42,6 +42,7 @@ import io.github.mangi.eta.ui.state.EnhancementSettingsHistory
 import io.github.mangi.eta.ui.components.DialogActions
 import io.github.mangi.eta.ui.components.LanguagePreference
 import io.github.mangi.eta.ui.components.ScaffoldPage
+import io.github.mangi.eta.ui.components.SettingsTextField
 import io.github.mangi.eta.ui.components.currentGlassOverlayBackdrop
 import io.github.mangi.eta.ui.model.AgentModelPickerProjector
 import io.github.mangi.eta.ui.navigation.AppRoute
@@ -127,6 +128,8 @@ private fun SettingsPageContent(
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
     var retainedUpdate by remember { mutableStateOf<AppLatestRelease?>(null) }
+    var showAutoRules by remember { mutableStateOf(false) }
+    var autoRulesDraft by remember { mutableStateOf("") }
     if (availableUpdate != null) retainedUpdate = availableUpdate
     val checkForUpdate: () -> Unit = {
         if (!checkingUpdate) {
@@ -413,6 +416,36 @@ private fun SettingsPageContent(
                     },
                 )
             }
+            GlassDialog(
+                show = showAutoRules,
+                backdrop = currentGlassOverlayBackdrop(),
+                title = stringResource(R.string.settings_xiaoai_bridge_auto_rules_dialog_title),
+                summary = stringResource(R.string.settings_xiaoai_bridge_auto_rules_summary),
+                onDismissRequest = { showAutoRules = false },
+            ) {
+                SettingsTextField(
+                    label = stringResource(R.string.settings_xiaoai_bridge_auto_rules_hint),
+                    value = autoRulesDraft,
+                    singleLine = false,
+                    onChange = { autoRulesDraft = it },
+                )
+                DialogActions(
+                    confirmText = stringResource(R.string.settings_xiaoai_bridge_auto_rules_save),
+                    confirmEnabled = true,
+                    onCancel = { showAutoRules = false },
+                    onConfirm = {
+                        val target = prefs
+                        if (target != null && putStringSync(target, Prefs.Keys.XIAOAI_AUTO_MODE_RULES, autoRulesDraft)) {
+                            showAutoRules = false
+                            Toast.makeText(
+                                context,
+                                R.string.settings_xiaoai_bridge_auto_rules_saved,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+            }
         },
     ) {
         item(key = "section_agent_title") {
@@ -639,6 +672,31 @@ private fun SettingsPageContent(
             }
         }
 
+        item(key = "section_xiaoai_bridge_title") {
+            SmallTitle(stringResource(R.string.settings_xiaoai_bridge_section))
+        }
+        item(key = "section_xiaoai_bridge") {
+            SettingsGroupCard {
+                SwitchPref(
+                    context = context,
+                    prefs = prefs,
+                    title = stringResource(R.string.settings_xiaoai_bridge_takeover_title),
+                    summary = stringResource(R.string.settings_xiaoai_bridge_takeover_summary),
+                    key = Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER,
+                )
+                val savedRules = prefs?.getString(Prefs.Keys.XIAOAI_AUTO_MODE_RULES, "")?.takeIf { it.isNotBlank() }
+                ArrowPreference(
+                    title = stringResource(R.string.settings_xiaoai_bridge_auto_rules_title),
+                    summary = savedRules ?: stringResource(R.string.settings_xiaoai_bridge_auto_rules_default),
+                    onClick = {
+                        autoRulesDraft = prefs?.getString(Prefs.Keys.XIAOAI_AUTO_MODE_RULES, "") ?: ""
+                        showAutoRules = true
+                    },
+                    holdDownState = false,
+                )
+            }
+        }
+
         item(key = "section_permissions_title") {
             SmallTitle(stringResource(R.string.settings_permissions_enhancements))
         }
@@ -755,6 +813,13 @@ private fun SwitchPref(
             if (putBooleanSync(targetPrefs, key, value)) {
                 checked = value
                 history.recordCommittedBoolean(key, value)
+                if (key == Prefs.Keys.XIAOAI_BRIDGE_TAKEOVER && value) {
+                    Toast.makeText(
+                        context.applicationContext,
+                        context.getString(R.string.settings_xiaoai_bridge_takeover_toast),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
                 if (key in Prefs.Keys.LOCAL_AGENT_KEYS) {
                     Prefs.reconcileAgentPreferences(EtaApp.serviceInstance)
                 }

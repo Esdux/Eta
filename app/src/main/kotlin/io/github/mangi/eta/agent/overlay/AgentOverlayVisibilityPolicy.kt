@@ -48,7 +48,9 @@ internal object AgentOverlayVisibilityPolicy {
         hasExecutedForegroundTool: Boolean,
         handoffSource: String?,
         etaUiInForeground: Boolean,
-    ): Boolean = hasExecutedForegroundTool && !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
+        xiaoAiBridgeRun: Boolean = false,
+    ): Boolean = hasExecutedForegroundTool && !xiaoAiBridgeRun &&
+        !shouldSuppressOverlayInEtaUi(handoffSource, etaUiInForeground, virtualDisplayActive = false)
 
     /**
      * 决定是否撤销执行通知的 Live Update（灵动岛 / 流体云）提升，仅保留普通前台通知：

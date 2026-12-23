@@ -51,10 +51,15 @@ internal object Prefs {
         const val AGENT_KEEP_SCREEN_ON_ENABLED = "agent_keep_screen_on_enabled"
         const val AGENT_RUNTIME_CONFIG_JSON = "agent_runtime_config_json"
         const val AGENT_DISABLED_TOOLS_JSON = "agent_disabled_tools_json"
+        /** 接管超级小爱；xiaoai-bridge 的 Hook 读取同一 RemotePreferences 键。默认关闭。 */
+        const val XIAOAI_BRIDGE_TAKEOVER = "xiaoai_bridge_takeover"
+        /** 自动模式判断规则（多行：eta/native + 正则）；xiaoai-bridge 的 Hook 读取同一 RemotePreferences 键。 */
+        const val XIAOAI_AUTO_MODE_RULES = "xiaoai_auto_mode_rules"
 
         /** 全部布尔开关及其默认值。 */
         val BOOLEAN_DEFAULTS: Map<String, Boolean> = mapOf(
             POWER_KEY_TAKEOVER to false,
+            XIAOAI_BRIDGE_TAKEOVER to false,
             ASSISTANT_AUTO_CONFIG to false,
             GESTURE_BAR_CIRCLE_TO_SEARCH to true,
             DOUBLE_FINGER_CIRCLE_TO_SEARCH to false,
